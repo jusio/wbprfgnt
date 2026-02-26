@@ -1,0 +1,13 @@
+[package]
+name = "browser_pow"
+version = "0.1.0"
+edition = "2024"
+[lib]
+crate-type = ["cdylib"]
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false
+
+[dependencies]
+wasm-bindgen = "0.2.108"
+sha2 = "0.10.9"

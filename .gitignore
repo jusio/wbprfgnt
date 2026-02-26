@@ -1,0 +1,14 @@
+target
+.claude_credentials
+.vagrant
+Vagrantfile
+Vagrantfile.*
+.env
+docker-compose.yml
+.claude
+.idea
+pkg
+AGENTS.md
+deploy.sh
+do-app-spec.yaml
+package-lock.json

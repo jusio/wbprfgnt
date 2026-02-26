@@ -1,0 +1,41 @@
+# Rust build artifacts
+target/
+**/target/
+browser_pow/target/
+pkg
+browser_pow/pkg
+
+# Cargo lock files (keep root Cargo.lock, ignore others)
+browser_pow/Cargo.lock
+
+# Git
+.git/
+.gitignore
+
+# IDE
+.idea/
+
+# Environment files
+.env
+# Vagrant
+.vagrant/
+Vagrantfile
+
+# Claude AI
+.claude/
+.claude_credentials
+
+# macOS
+.DS_Store
+
+# Documentation
+README.md
+AGENTS.md
+
+# Docker
+docker-compose.yml
+.dockerignore
+
+# Node/npm
+node_modules/
+package-lock.json

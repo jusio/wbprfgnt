@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>wbprfgnt — Web Browser Proof-of-Work</title>
+    <style>
+        body {
+            font-family: system-ui, sans-serif;
+            max-width: 860px;
+            margin: 2rem auto;
+            padding: 0 1rem;
+            line-height: 1.6;
+            color: #222;
+        }
+
+        h1 {
+            font-size: 1.8rem;
+            margin-bottom: 0.25rem;
+        }
+
+        h2 {
+            font-size: 1.2rem;
+            margin-top: 2rem;
+            border-bottom: 1px solid #ddd;
+            padding-bottom: 0.25rem;
+        }
+
+        code, .mono {
+            font-family: ui-monospace, monospace;
+            background: #f4f4f4;
+            padding: 0.1em 0.3em;
+            border-radius: 3px;
+            font-size: 0.9em;
+        }
+
+        pre {
+            background: #f4f4f4;
+            padding: 1rem;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            margin-top: 0.5rem;
+        }
+
+        th, td {
+            text-align: left;
+            padding: 0.45rem 0.75rem;
+            border: 1px solid #ddd;
+        }
+
+        th {
+            background: #f4f4f4;
+        }
+
+        tr:nth-child(even) td {
+            background: #fafafa;
+        }
+
+        .form-row {
+            display: flex;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+            align-items: flex-end;
+            margin-top: 0.75rem;
+        }
+
+        .form-row label {
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+            font-size: 0.9rem;
+            font-weight: 600;
+        }
+
+        .form-row input, .form-row select {
+            padding: 0.4rem 0.5rem;
+            border: 1px solid #bbb;
+            border-radius: 4px;
+            font-size: 1rem;
+        }
+
+        .form-row input {
+            width: 22rem;
+        }
+
+        button {
+            padding: 0.45rem 1.1rem;
+            background: #2563eb;
+            color: #fff;
+            border: none;
+            border-radius: 4px;
+            font-size: 1rem;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #1d4ed8;
+        }
+
+        #link-out {
+            margin-top: 1rem;
+            display: none;
+        }
+
+        #link-out a {
+            word-break: break-all;
+        }
+
+        .note {
+            font-size: 0.85rem;
+            color: #666;
+            margin-top: 0.4rem;
+        }
+
+        .hard {
+            color: #b45309;
+        }
+    </style>
+</head>
+<body>
+
+<h1>wbprfgnt</h1>
+<p>A service for computing SHA-256 proof-of-work directly in the browser. Send a person or an
+    agent to a URL — their browser will brute-force a chain of valid nonces, then submit it to the
+    server. You can later verify the proof via the API.</p>
+
+<h2>How it works</h2>
+<p>The <strong>difficulty</strong> parameter specifies the expected amount of work in units of
+    10,000 hash iterations. For example, <code>difficulty=1000</code> targets ~10,000,000
+    iterations.</p>
+<p>The server decomposes this target into a minimum-length chain of hashes. Each hash in the
+    chain must produce a hex digest starting with a certain number of leading zeros, and includes
+    the previous nonce to prevent parallel computation:</p>
+<pre>SHA256("{challenge}:{difficulty}:{prev_nonce}:{nonce}")</pre>
+<p>For example, <code>difficulty=1000</code> → 10 hashes each requiring 5 leading zeros
+    (10&times;16<sup>5</sup>&nbsp;&asymp;&nbsp;10M iterations). <code>difficulty=2000</code> →
+    4&times;d5 + 1&times;d6 (&asymp;&nbsp;21M iterations). The decomposition always uses the
+    fewest hashes possible.</p>
+<p>The browser computes this in batches using a WebAssembly module, saving progress to
+    <code>localStorage</code> so work is never lost on reload.</p>
+
+<h2>URL format</h2>
+<pre>GET /proof/{difficulty}/{challenge}</pre>
+<ul>
+    <li><strong>difficulty</strong> — positive integer, units of ~10,000 expected hash
+        iterations. Scales linearly: <code>difficulty=2000</code> takes twice as long as
+        <code>difficulty=1000</code>.
+    </li>
+    <li><strong>challenge</strong> — any string up to 1,000 characters. The unique identifier
+        for this proof, e.g. a username, session ID, or task name.
+    </li>
+</ul>
+<p>If the proof already exists the server returns it. If not, the browser starts computing — with
+    a Start/Pause button and progress saved across reloads.</p>
+
+<h2>API</h2>
+<table>
+    <tr>
+        <th>Method</th>
+        <th>Path</th>
+        <th>Description</th>
+    </tr>
+    <tr>
+        <td><code>GET</code></td>
+        <td><code>/proof/{difficulty}/{challenge}</code></td>
+        <td>Returns stored nonces (<code>200</code>) or serves the PoW page
+            (<code>200 HTML</code> / <code>404 JSON</code>)
+        </td>
+    </tr>
+    <tr>
+        <td><code>POST</code></td>
+        <td><code>/proof/{difficulty}/{challenge}</code></td>
+        <td>Body: JSON array of <code>u64</code> nonces (one per chain position). Length must
+            match the chain derived from <code>difficulty</code>. Returns <code>201</code>,
+            <code>400</code>, or <code>409</code>.
+        </td>
+    </tr>
+</table>
+<p class="note">Set <code>Accept: application/json</code> to get JSON responses from both
+    endpoints.</p>
+
+<h2>Difficulty reference</h2>
+<p class="note">Expected time at ~1 million hashes/second (typical browser WASM). The chain is
+    computed automatically; the table shows representative examples.</p>
+<table>
+    <tr>
+        <th>Difficulty</th>
+        <th>Target iterations</th>
+        <th>Chain</th>
+        <th>Approx. time</th>
+    </tr>
+    <tr>
+        <td>100</td>
+        <td>1,000,000</td>
+        <td>1&times;d5</td>
+        <td>~1 second</td>
+    </tr>
+    <tr>
+        <td>500</td>
+        <td>5,000,000</td>
+        <td>5&times;d5</td>
+        <td>~5 seconds</td>
+    </tr>
+    <tr>
+        <td>1,000</td>
+        <td>10,000,000</td>
+        <td>10&times;d5</td>
+        <td>~10 seconds</td>
+    </tr>
+    <tr>
+        <td>1,600</td>
+        <td>16,000,000</td>
+        <td>1&times;d6</td>
+        <td>~16 seconds</td>
+    </tr>
+    <tr>
+        <td>10,000</td>
+        <td>100,000,000</td>
+        <td>6&times;d6</td>
+        <td>~100 seconds</td>
+    </tr>
+    <tr>
+        <td>25,600</td>
+        <td>256,000,000</td>
+        <td>1&times;d7</td>
+        <td>~4.5 minutes</td>
+    </tr>
+    <tr>
+        <td>100,000</td>
+        <td>1,000,000,000</td>
+        <td>10&times;d5+11&times;d6+3&times;d7</td>
+        <td class="hard">~17 minutes</td>
+    </tr>
+</table>
+
+<h2>Generate a link</h2>
+<div class="form-row">
+    <label>
+        Difficulty
+        <input id="f-difficulty" type="number" min="1" max="1000000" value="1000"
+               style="width:8rem">
+    </label>
+    <label>
+        Challenge
+        <input id="f-token" type="text" placeholder="e.g. user-42-signup" maxlength="1000">
+    </label>
+    <button id="f-btn">Generate</button>
+</div>
+<div id="chain-preview" class="note" style="margin-top:0.5rem"></div>
+
+<div id="link-out">
+    <strong>Link:</strong><br>
+    <a id="f-link" href="#" target="_blank"></a>
+    <p class="note">Share this URL. The recipient's browser will compute the proof automatically.</p>
+</div>
+
+<script>
+    const BASE_D = 5;
+    const BASE_UNIT = 16 ** BASE_D;
+
+    function decompose(difficulty) {
+        // probably just need to put that into WASM as well
+        const target = difficulty * 10_000;
+        let q = Math.ceil(target / BASE_UNIT);
+        const result = [];
+        let level = 0;
+        while (q > 0) {
+            const digit = q % 16;
+            if (digit > 0) result.push({hashDifficulty: BASE_D + level, count: digit});
+            q = Math.floor(q / 16);
+            level++;
+        }
+        return result;
+    }
+
+    function describeChain(difficulty) {
+        const parts = decompose(difficulty)
+            .map(({hashDifficulty, count}) => `${count}\xd7d${hashDifficulty}`);
+        return parts.join(' + ');
+    }
+
+    function totalHashes(difficulty) {
+        return decompose(difficulty).reduce((s, {count}) => s + count, 0);
+    }
+
+    window.addEventListener('load', () => {
+        const difficultyInput = document.getElementById('f-difficulty');
+        const tokenInput = document.getElementById('f-token');
+        const button = document.getElementById('f-btn');
+        const chainPreview = document.getElementById('chain-preview');
+        const linkContainer = document.getElementById('link-out');
+        const proofLink = document.getElementById('f-proofLink');
+
+        function updatePreview() {
+            const difficulty = parseInt(difficultyInput.value, 10);
+
+            const preview = chainPreview;
+            if (!difficulty || difficulty < 1) {
+                preview.textContent = '';
+                return;
+            }
+            const chain = describeChain(difficulty);
+            const n = totalHashes(difficulty);
+            preview.textContent =
+                `Chain: ${n} hash${n !== 1 ? 'es' : ''} \u2014 ${chain}`;
+        }
+
+        difficultyInput.addEventListener('input', updatePreview);
+        updatePreview();
+
+
+        button.addEventListener('click', () => {
+            const difficulty = difficultyInput.value.trim();
+            const token = tokenInput.value.trim();
+            if (!token) {
+                tokenInput.focus();
+                return;
+            }
+            const path = `/proof/${encodeURIComponent(difficulty)}/${encodeURIComponent(token)}`;
+
+            proofLink.href = path;
+            proofLink.textContent = window.location.origin + path;
+
+            linkContainer.style.display = 'block';
+        });
+
+        tokenInput.addEventListener('keydown', e => {
+            if (e.key === 'Enter') button.click();
+        });
+    })
+
+
+</script>
+
+</body>
+</html>
